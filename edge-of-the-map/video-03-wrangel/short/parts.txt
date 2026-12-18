@@ -1,0 +1,8 @@
+file '/home/user/AndroidTutorialForBeginners/edge-of-the-map/video-03-wrangel/short/p0.mp4'
+file '/home/user/AndroidTutorialForBeginners/edge-of-the-map/video-03-wrangel/short/p1.mp4'
+file '/home/user/AndroidTutorialForBeginners/edge-of-the-map/video-03-wrangel/short/p2.mp4'
+file '/home/user/AndroidTutorialForBeginners/edge-of-the-map/video-03-wrangel/short/p3.mp4'
+file '/home/user/AndroidTutorialForBeginners/edge-of-the-map/video-03-wrangel/short/p4.mp4'
+file '/home/user/AndroidTutorialForBeginners/edge-of-the-map/video-03-wrangel/short/p5.mp4'
+file '/home/user/AndroidTutorialForBeginners/edge-of-the-map/video-03-wrangel/short/p6.mp4'
+file '/home/user/AndroidTutorialForBeginners/edge-of-the-map/video-03-wrangel/short/p7.mp4'

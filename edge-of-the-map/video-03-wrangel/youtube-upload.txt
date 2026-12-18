@@ -43,7 +43,8 @@ Nome, Alaska, February 1925 (Gaumont newsreel), public domain, Cleveland Museum 
 "Arctic fox (Vulpes lagopus)" by Emma, CC BY-SA 2.0, via Wikimedia Commons.
 Pacific walrus haulout: Monson D, Udevitz M, Jay C (2013), PLOS ONE, Video S1, CC BY 2.5, via Wikimedia Commons.
 Russian postage stamp "Wrangel Island Reserve" (2012), public domain, via Wikimedia Commons.
-Satellite images: contains modified Copernicus Sentinel data (2020, 2025).
+Satellite images: contains modified Copernicus Sentinel data (2020, 2023, 2024, 2025).
+Globe imagery: Sentinel-2 cloudless 2016 by EOX IT Services GmbH, https://s2maps.eu (CC BY 4.0; contains modified Copernicus Sentinel data 2016).
 Map data: Natural Earth (public domain).
 Narration: AI voice (ElevenLabs).
 

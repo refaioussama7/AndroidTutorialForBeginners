@@ -8,7 +8,7 @@ import math, os, random, subprocess, json
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, ImageEnhance
 
-W, H, FPS = 1920, 1080, 30
+W, H, FPS = (1080, 1920, 30) if os.environ.get("VERT") else (1920, 1080, 30)
 ROOT = os.path.dirname(os.path.abspath(__file__))
 A = os.path.join(ROOT, "assets")
 FONT = os.path.join(A, "fonts")
@@ -88,7 +88,7 @@ class Photo(Shot):
         im = grade(im, self.mode)
         CW, CH = int(W * 1.3), int(H * 1.3)
         ar = im.width / im.height
-        fit = self.fit or ("cover" if ar >= 1.45 else "contain")
+        fit = self.fit or ("cover" if (ar >= 1.45 or H > W) else "contain")
         if fit == "cover":
             s = max(CW / im.width, CH / im.height)
             im2 = im.resize((max(CW, int(im.width * s)), max(CH, int(im.height * s))), Image.LANCZOS)
@@ -150,7 +150,7 @@ class Video(Shot):
         self.proc = None; self.n = -1; self.last = None
 
     def _open(self, t0):
-        vf = "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080"
+        vf = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
         if self.crop:
             vf = self.crop + "," + vf
         if self.speed != 1.0:
@@ -205,6 +205,26 @@ class Card(Shot):
 _LAND = {}
 
 
+_MASK = {}
+
+
+def land_mask():
+    """Equirectangular land mask (all latitudes) for far-out globe views."""
+    if "m" not in _MASK:
+        MW, MH = 8192, 4096
+        m = Image.new("L", (MW, MH), 0)
+        dm = ImageDraw.Draw(m)
+        g = json.load(open(os.path.join(A, "geo", "land50.geojson")))
+        for f in g["features"]:
+            geom = f["geometry"]
+            parts = geom["coordinates"] if geom["type"] == "MultiPolygon" else [geom["coordinates"]]
+            for p in parts:
+                r = np.array(p[0], dtype=np.float64)
+                dm.polygon(list(zip((r[:, 0] + 180) / 360 * MW, (90 - r[:, 1]) / 180 * MH)), fill=255)
+        _MASK["m"] = np.asarray(m, dtype=np.float32) / 255.0
+    return _MASK["m"]
+
+
 def land(res):
     if res not in _LAND:
         g = json.load(open(os.path.join(A, "geo", f"land{res}.geojson")))
@@ -253,34 +273,77 @@ class MapShot(Shot):
         km = math.exp(math.log(self.cam0[2]) + (math.log(self.cam1[2]) - math.log(self.cam0[2])) * p)
         S = 2  # supersample
         scale = (W * S) / (km / 6371.0)
-        im = Image.new("RGB", (W * S, H * S), (16, 27, 38))
+        im = Image.new("RGB", (W * S, H * S), (5, 8, 13))
         d = ImageDraw.Draw(im)
+        cx, cy = W * S / 2, H * S / 2
+        for k in range(14, 0, -1):  # faint atmosphere glow around the globe
+            g = scale * (1 + 0.006 * k)
+            c = int(26 - k * 1.5)
+            d.ellipse((cx - g, cy - g, cx + g, cy + g), fill=(max(c - 6, 5), max(c, 8), max(c + 12, 13)))
+        d.ellipse((cx - scale, cy - scale, cx + scale, cy + scale), fill=(16, 27, 38))
 
         def proj(lon, lat):
             x, y, v = ortho(np.asarray(lon), np.asarray(lat), lon0, lat0)
             return W * S / 2 + x * scale, H * S / 2 - y * scale, v
 
         # graticule
-        for la in range(40, 90, 5):
+        for la in range(-80, 90, 10 if km > 4000 else 5):
             lo = np.linspace(-180, 180, 721)
             X, Y, V = proj(lo, np.full_like(lo, la))
             pts = [(a, b) for a, b, v in zip(X, Y, V) if v > 0]
             if len(pts) > 1:
                 d.line(pts, fill=(28, 44, 58), width=S)
         for lo in range(-180, 180, 10):
-            la = np.linspace(40, 90, 200)
+            la = np.linspace(-80, 90, 400)
             X, Y, V = proj(np.full_like(la, lo), la)
             pts = [(a, b) for a, b, v in zip(X, Y, V) if v > 0]
             if len(pts) > 1:
                 d.line(pts, fill=(28, 44, 58), width=S)
-        for ring in land(self.res):
-            X, Y, V = proj(ring[:, 0], ring[:, 1])
-            if V.max() <= 0:
-                continue
-            if X.max() < -200 or X.min() > W * S + 200 or Y.max() < -200 or Y.min() > H * S + 200:
-                continue
-            d.polygon(list(zip(X[V > 0], Y[V > 0])), fill=(176, 162, 132))
-        im = im.resize((W, H), Image.LANCZOS)
+        FAR0, FAR1 = 5000.0, 7000.0  # vector land below FAR1 km, raster globe above FAR0 km
+        base = im
+        vec = ras = None
+        if km < FAR1:
+            vec = base.copy()
+            dv = ImageDraw.Draw(vec)
+            for ring in land(self.res):
+                X, Y, V = proj(ring[:, 0], ring[:, 1])
+                if V.max() <= 0:
+                    continue
+                if X.max() < -200 or X.min() > W * S + 200 or Y.max() < -200 or Y.min() > H * S + 200:
+                    continue
+                dv.polygon(list(zip(X[V > 0], Y[V > 0])), fill=(176, 162, 132))
+            vec = vec.resize((W, H), Image.LANCZOS)
+        if km > FAR0:
+            ras = np.asarray(base.resize((W, H), Image.LANCZOS), dtype=np.float32)
+            sc = scale / S
+            yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+            px = (xx + 0.5 - W / 2) / sc
+            py = (H / 2 - yy - 0.5) / sc
+            rho = np.hypot(px, py)
+            inside = rho < 1.0
+            c = np.arcsin(np.clip(rho, 0, 1))
+            sl0, cl0 = math.sin(math.radians(lat0)), math.cos(math.radians(lat0))
+            rr = np.where(rho < 1e-9, 1e-9, rho)
+            lat = np.degrees(np.arcsin(np.clip(np.cos(c) * sl0 + py * np.sin(c) * cl0 / rr, -1, 1)))
+            lon = lon0 + np.degrees(np.arctan2(px * np.sin(c), rr * np.cos(c) * cl0 - py * np.sin(c) * sl0))
+            M = land_mask()
+            MH_, MW_ = M.shape
+            fx = ((lon + 180) % 360) / 360 * MW_ - 0.5
+            fy = (90 - lat) / 180 * MH_ - 0.5
+            x0 = np.floor(fx).astype(np.int64); y0 = np.clip(np.floor(fy).astype(np.int64), 0, MH_ - 2)
+            ax = fx - x0; ay = np.clip(fy - y0, 0, 1)
+            x0m, x1m = x0 % MW_, (x0 + 1) % MW_
+            al = (M[y0, x0m] * (1 - ax) + M[y0, x1m] * ax) * (1 - ay) + (M[y0 + 1, x0m] * (1 - ax) + M[y0 + 1, x1m] * ax) * ay
+            # soft globe edge
+            edge = np.clip((1.0 - rho) * sc, 0, 1)
+            al = (al * edge * inside)[..., None]
+            ras = ras * (1 - al) + np.array([176, 162, 132], np.float32) * al
+            ras = Image.fromarray(ras.clip(0, 255).astype(np.uint8))
+        if vec is not None and ras is not None:
+            w = (km - FAR0) / (FAR1 - FAR0)
+            im = Image.blend(vec, ras, float(w))
+        else:
+            im = vec if vec is not None else ras
         d = ImageDraw.Draw(im)
 
         def P(name_or_ll):
@@ -325,6 +388,9 @@ class MapShot(Shot):
             a0 = lab[3] if len(lab) > 3 else 0.0
             a = ease((t / dur - a0) / 0.15)
             if a <= 0:
+                continue
+            lon_, lat_ = PLACES[name] if isinstance(name, str) else name
+            if float(ortho(np.asarray(lon_), np.asarray(lat_), lon0, lat0)[2]) <= 0.15:
                 continue
             x, y = P(name)
             col = tuple(int(c * a + 16 * (1 - a)) for c in (240, 236, 226))
@@ -375,9 +441,9 @@ def caption(im, text, t, dur):
     if a <= 0:
         return im
     d = ImageDraw.Draw(im)
-    f = font("SpecialElite.ttf", 38)
+    f = font("SpecialElite.ttf", 50 if H > W else 38)
     tw = d.textlength(text, font=f)
-    x, y = 90, H - 128
+    x, y = ((W - tw) / 2, H * 0.70) if H > W else (90, H - 128)
     ov = Image.new("L", (W, H), 0)
     ImageDraw.Draw(ov).rectangle((x - 22, y - 16, x + tw + 22, y + 56), fill=int(150 * a))
     im.paste((10, 10, 12), (0, 0), ov)
@@ -409,3 +475,147 @@ def render_range(items, f0, f1, out, xfade=0.45):
         a = film_look(im, fi, shot.grain)
         enc.stdin.write(a.tobytes())
     enc.stdin.close(); enc.wait()
+
+
+# ---------------------------------------------------------------- satellite globe (EOX s2cloudless 2016 + Sentinel-2)
+_SAT = {}
+
+
+def sat_levels():
+    """Web-Mercator mosaics, coarse to fine: (z, x0, y0, image float32 HxWx3, valid mask float32 HxW)."""
+    if "L" not in _SAT:
+        import cv2
+        L = []
+        for name in ("world", "mid_fix", "region_fix", "island_s2"):
+            p = os.path.join(A, "eox", name + ".jpg")
+            if not os.path.exists(p):
+                continue
+            meta = json.load(open(os.path.join(A, "eox", name.replace("_fix", "").replace("_s2", "") + ".json")))
+            im = cv2.cvtColor(cv2.imread(p), cv2.COLOR_BGR2RGB).astype(np.float32)
+            valid = (im.max(2) > 6).astype(np.float32)
+            mk2 = os.path.join(A, "eox", name + "mask.npy")
+            if name != "island_s2" and os.path.exists(mk2):
+                valid = valid * np.load(mk2)
+            if name == "island_s2":
+                mk = os.path.join(A, "eox", "island_s2mask.npy")
+                valid = np.load(mk).astype(np.float32)
+            valid = cv2.GaussianBlur(valid, (0, 0), 6)  # feather the edges
+            L.append((meta["z"], meta["x0"], meta["y0"], im, valid))
+        _SAT["L"] = L
+    return _SAT["L"]
+
+
+class SatGlobe(Shot):
+    """Zoom from the whole Earth in space down to a place, on real satellite imagery.
+    cam0/cam1: (lon, lat, km across the frame width)."""
+
+    def __init__(self, cam0, cam1, labels=(), pulse=None, grade_mode=None):
+        self.cam0, self.cam1, self.labels, self.pulse = cam0, cam1, labels, pulse
+        self.snow = 0
+        self.grain = 0.5
+        self.grade_mode = grade_mode
+        rng = np.random.default_rng(7)
+        self.stars = [(rng.uniform(0, W), rng.uniform(0, H), rng.uniform(0.2, 1.0)) for _ in range(380)]
+
+    def frame(self, t, dur):
+        import cv2
+        p = ease(t / dur)
+        lon0 = self.cam0[0] + ((self.cam1[0] - self.cam0[0] + 540) % 360 - 180) * p
+        lat0 = self.cam0[1] + (self.cam1[1] - self.cam0[1]) * p
+        km = math.exp(math.log(self.cam0[2]) + (math.log(self.cam1[2]) - math.log(self.cam0[2])) * p)
+        sc = W / (km / 6371.0)  # px per earth radius
+        # space background: stars + atmosphere glow
+        bg = Image.new("RGB", (W, H), (2, 3, 7))
+        d = ImageDraw.Draw(bg)
+        for x, y, b in self.stars:
+            v = int(60 + 150 * b)
+            d.point((x, y), fill=(v, v, min(255, v + 15)))
+        cx, cy = W / 2, H / 2
+        if sc < 4 * max(W, H):
+            glow = Image.new("L", (W, H), 0)
+            ImageDraw.Draw(glow).ellipse((cx - sc * 1.035, cy - sc * 1.035, cx + sc * 1.035, cy + sc * 1.035), fill=255)
+            glow = glow.filter(ImageFilter.GaussianBlur(max(2, sc * 0.03)))
+            bg.paste((90, 150, 230), (0, 0), glow.point(lambda v: int(v * 0.55)))
+        out = np.asarray(bg, dtype=np.float32).copy()
+        # inverse orthographic projection
+        yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+        px = (xx + 0.5 - cx) / sc
+        py = (cy - yy - 0.5) / sc
+        rho = np.hypot(px, py)
+        inside = rho < 1.0
+        c = np.arcsin(np.clip(rho, 0, 1))
+        sl0, cl0 = math.sin(math.radians(lat0)), math.cos(math.radians(lat0))
+        rr = np.where(rho < 1e-9, 1e-9, rho)
+        lat = np.degrees(np.arcsin(np.clip(np.cos(c) * sl0 + py * np.sin(c) * cl0 / rr, -1, 1)))
+        lon = lon0 + np.degrees(np.arctan2(px * np.sin(c), rr * np.cos(c) * cl0 - py * np.sin(c) * sl0))
+        latc = np.clip(lat, -85.0, 85.0)
+        mx = ((lon + 180) % 360) / 360.0
+        my = (1 - np.log(np.tan(np.pi / 4 + np.radians(latc) / 2)) / np.pi) / 2
+        g = km * 1000 / W  # metres per screen pixel
+        col = np.zeros((H, W, 3), np.float32) + np.array([18, 32, 60], np.float32)
+        for i, (z, x0, y0, im, valid) in enumerate(sat_levels()):
+            Lm = 40075016.0 * math.cos(math.radians(lat0)) / (256 * 2 ** z)  # level metres per pixel here
+            w = 1.0 if i == 0 else float(np.clip((8.0 * Lm - g) / (4.0 * Lm), 0, 1))  # fade in as we get close
+            if w <= 0:
+                continue
+            n = 256 * 2 ** z
+            fx = (mx * n - x0 * 256).astype(np.float32)
+            fx = np.where(fx < -n / 2, fx + n, fx)
+            fx = np.where(fx > im.shape[1] + n / 2, fx - n, fx).astype(np.float32)
+            fy = (my * n - y0 * 256).astype(np.float32)
+            if i > 0 and (fx.max() < 0 or fx.min() > im.shape[1] or fy.max() < 0 or fy.min() > im.shape[0]):
+                continue
+            mode = cv2.INTER_AREA if False else cv2.INTER_LINEAR
+            s = cv2.remap(im, fx, fy, mode, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0))
+            a = cv2.remap(valid, fx, fy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=0)[..., None] * w
+            if i == 0:
+                a = np.ones_like(a)
+            col = col * (1 - a) + s * a
+        # polar cap beyond the mosaics
+        cap = np.clip((np.abs(lat) - 84.0) / 1.5, 0, 1)[..., None]
+        col = col * (1 - cap) + np.array([24, 44, 77], np.float32) * cap
+        # limb darkening + soft globe edge
+        mu = np.sqrt(np.clip(1 - rho ** 2, 0, 1))[..., None]
+        col = col * (0.55 + 0.45 * mu ** 0.5)
+        haze = np.clip(1 - mu, 0, 1) ** 3 * 0.55
+        col = col * (1 - haze) + np.array([120, 170, 235], np.float32) * haze
+        edge = np.clip((1.0 - rho) * sc, 0, 1)[..., None] * inside[..., None]
+        out = out * (1 - edge) + col * edge
+        im = Image.fromarray(out.clip(0, 255).astype(np.uint8))
+        if self.grade_mode:
+            im = grade(im, self.grade_mode)
+        d = ImageDraw.Draw(im)
+
+        def P(ll):
+            lon_, lat_ = PLACES[ll] if isinstance(ll, str) else ll
+            x, y, v = ortho(np.asarray(lon_), np.asarray(lat_), lon0, lat0)
+            return W / 2 + float(x) * sc, H / 2 - float(y) * sc, float(v)
+
+        for lab in self.labels:
+            name, txt = lab[0], lab[1]
+            a0 = lab[2] if len(lab) > 2 else 0.5
+            a = ease((t / dur - a0) / 0.12)
+            x, y, v = P(name)
+            if a <= 0 or v <= 0.1:
+                continue
+            r = 13
+            col_ = tuple(int(255 * a + 0 * (1 - a)) for _ in range(3))
+            # pulse rings
+            for k in range(2):
+                ph = ((t * 0.8 + k * 0.5) % 1.0)
+                rr_ = r + ph * 60
+                al = int(200 * (1 - ph) * a)
+                ov = Image.new("L", (W, H), 0)
+                ImageDraw.Draw(ov).ellipse((x - rr_, y - rr_, x + rr_, y + rr_), outline=al, width=4)
+                im.paste((235, 70, 55), (0, 0), ov)
+            d.ellipse((x - r, y - r, x + r, y + r), fill=(235, 70, 55), outline=(255, 255, 255), width=4)
+            fb = font("Oswald.ttf", 64 if W > H else 58)
+            tw = d.textlength(txt, font=fb)
+            tx = x - tw / 2 if H > W else x + 34
+            ty = y + 40 if H > W else y - 42
+            sh = Image.new("L", (W, H), 0)
+            ImageDraw.Draw(sh).text((tx + 3, ty + 4), txt, font=fb, fill=int(220 * a))
+            sh = sh.filter(ImageFilter.GaussianBlur(5))
+            im.paste((0, 0, 0), (0, 0), sh)
+            d.text((tx, ty), txt, font=fb, fill=(255, 255, 255) if a >= 1 else col_)
+        return im

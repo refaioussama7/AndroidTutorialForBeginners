@@ -6,7 +6,7 @@ python3 build.py stills T.. -> renders still frames at times T (seconds) to out/
 import glob, json, os, sys
 from multiprocessing import Pool
 import engine as E
-from engine import Photo, Video, Card, MapShot
+from engine import Photo, Video, Card, MapShot, SatGlobe
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PH = os.path.join(ROOT, "assets", "photos")
@@ -72,7 +72,7 @@ ARCTIC_LABELS = [((150, 66.5), "SIBERIA", "region", 0.1, "land"), ((-153, 65.5),
 
 # shots[i] = list of (visual, caption) for narration line i, split evenly over the line
 S = {}
-S[0] = [(ph("Franz_Roubal*", "in", "sepia", focus=(0.5, 0.5)), None), (ph("Mammuthus_by_J._Smit.jpg", "left", "sepia"), None)]
+S[0] = [(SatGlobe((-170, 78, 17000), (-179.5, 71.15, 300), labels=[("wrangel", "WRANGEL ISLAND", 0.62)]), None)]
 S[1] = [(ph(SUNSET_ICE, "in", "cold"), None), (ph(ADA, "in", "bw", focus=(0.5, 0.35)), None)]
 S[2] = [(ph(TEAM, "right", "sepia"), None)]
 S[3] = [(ph(ADA_WINTER, "in", "sepia", focus=(0.5, 0.3), zoom=1.3), None)]
