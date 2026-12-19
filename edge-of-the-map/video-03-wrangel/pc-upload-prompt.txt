@@ -1,0 +1,25 @@
+Upload my finished YouTube video to my channel "Edge of the Map" (@EdgeOfTheMap2027). Reply to me in Moroccan Darija with Arabic letters.
+
+FILES (in C:\Users\refai\My Business\youtube\islands\wrangel\ — if not there, search "My Business" for them):
+- wrangel-youtube-1080p-v3.mp4   (the video, 8:17, 1080p)
+- thumbnail-final.jpg            (the thumbnail, 1280x720)
+- youtube-upload.txt             (title, description, tags, settings)
+
+HOW:
+1. Use the browser (Claude in Chrome / computer use), where I am already signed in to Google.
+   Open https://studio.youtube.com and make sure the active channel is "Edge of the Map", NOT "Hush After Dark".
+   If it is the wrong channel, switch channel (avatar > Switch account) before doing anything.
+2. Click Create > Upload videos and choose wrangel-youtube-1080p-v3.mp4.
+3. Fill in, copying exactly from youtube-upload.txt:
+   - Title: the line under TITLE (not the alternatives).
+   - Description: everything from "The last woolly mammoths..." down to "#WrangelIsland #AdaBlackjack #TrueStory" (keep the chapters and ALL the credits lines).
+   - Thumbnail: upload thumbnail-final.jpg.
+   - Audience: "No, it's not made for kids".
+   - Show more > Tags: the comma-separated line under TAGS.
+   - Show more > Altered content: Yes (the narration is an AI voice).
+   - Category: Education.
+4. Checks: wait until processing and the copyright check finish. If the copyright check shows any claim, stop and tell me.
+5. Visibility: set it to PRIVATE and Save. Do not make it Public — I will check it and publish it myself.
+6. When done, give me the video link from YouTube Studio.
+
+If anything needs my password or a 2-step verification code, stop and ask me; never type a password yourself.
